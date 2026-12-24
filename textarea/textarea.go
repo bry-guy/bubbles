@@ -1811,8 +1811,8 @@ func (m Model) Cursor() *tea.Cursor {
 		baseStyle.GetPaddingLeft() +
 		baseStyle.GetBorderLeftSize()
 
-	yOffset := m.cursorLineNumber() -
-		m.viewport.YOffset() +
+	viewRow := m.cursorLineNumber() - m.viewport.YOffset()
+	yOffset := viewRow +
 		baseStyle.GetMarginTop() +
 		baseStyle.GetPaddingTop() +
 		baseStyle.GetBorderTopSize()
@@ -1821,7 +1821,62 @@ func (m Model) Cursor() *tea.Cursor {
 	c.Blink = m.styles.Cursor.Blink
 	c.Color = m.styles.Cursor.Color
 	c.Shape = m.styles.Cursor.Shape
+	c.TextField = m.textField(lineInfo, viewRow)
 	return c
+}
+
+func (m Model) textField(lineInfo LineInfo, viewRow int) *tea.TextField {
+	if m.width <= 0 || m.HasSelection() || m.row < 0 || m.row >= len(m.value) {
+		return nil
+	}
+	if viewRow < 0 || viewRow >= m.height {
+		return nil
+	}
+	line := m.value[m.row]
+	segStart := clamp(lineInfo.StartColumn, 0, len(line))
+	col := clamp(m.col, segStart, len(line))
+	segEnd := clamp(segStart+lineInfo.Width, col, len(line))
+	before := uniseg.StringWidth(string(line[segStart:col]))
+	after := uniseg.StringWidth(string(line[col:segEnd]))
+	room := m.width - lineInfo.CharOffset
+	if before != lineInfo.CharOffset || after > room || room < 1 {
+		return nil
+	}
+	ops := tea.FieldInsert
+	var except string
+	if lineInfo.Height <= 1 {
+		ops |= tea.FieldBackspace | tea.FieldDelete | tea.FieldMove | tea.FieldEnds
+	} else {
+		if lineInfo.RowOffset > 0 {
+			// A letter typed at the start of the row belongs to the word that
+			// fills the row above, and brings it down.
+			if col == segStart && col > 0 && !unicode.IsSpace(line[col-1]) {
+				return nil
+			}
+			except = " "
+		}
+		if lineInfo.RowOffset+1 == lineInfo.Height {
+			ops |= tea.FieldMove
+		}
+	}
+	if m.CharLimit > 0 {
+		rem := m.CharLimit - m.Length()
+		if rem <= 0 {
+			ops &^= tea.FieldInsert
+		} else {
+			room = min(room, after+rem+1)
+		}
+	}
+	if ops == 0 {
+		return nil
+	}
+	return &tea.TextField{
+		Before: before,
+		After:  after,
+		Room:   room,
+		Ops:    ops,
+		Except: except,
+	}
 }
 
 // deleteSelection deletes the currently selected text, positions the cursor

@@ -946,7 +946,44 @@ func (m Model) Cursor() *tea.Cursor {
 	c.Blink = style.Blink
 	c.Color = style.Color
 	c.Shape = style.Shape
+	c.TextField = m.textField()
 	return c
+}
+
+func (m Model) textField() *tea.TextField {
+	if m.EchoMode != EchoNormal || m.width <= 0 {
+		return nil
+	}
+	if m.offset > 0 || m.offsetRight < len(m.value) {
+		return nil
+	}
+	if m.pos < 0 || m.pos > len(m.value) {
+		return nil
+	}
+	before := uniseg.StringWidth(string(m.value[:m.pos]))
+	after := uniseg.StringWidth(string(m.value[m.pos:]))
+	if before > m.width {
+		return nil
+	}
+	room := m.width + 1 - before
+	if room < 1 {
+		return nil
+	}
+	ops := tea.FieldInsert | tea.FieldBackspace | tea.FieldDelete | tea.FieldMove | tea.FieldEnds
+	if m.CharLimit > 0 {
+		rem := m.CharLimit - len(m.value)
+		if rem <= 0 {
+			ops &^= tea.FieldInsert
+		} else {
+			room = min(room, after+rem+1)
+		}
+	}
+	return &tea.TextField{
+		Before: before,
+		After:  after,
+		Room:   room,
+		Ops:    ops,
+	}
 }
 
 // updateVirtualCursorStyle sets styling on the virtual cursor based on the
